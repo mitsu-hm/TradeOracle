@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TradeOracle — AI-Powered Stock Price Predictions</title>
+    <meta name="description" content="Predict stock prices using machine learning. Get 7-day forecasts, technical indicators, and real-time market data powered by TradeOracle AI." />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- Stylesheet -->
+    <link rel="stylesheet" href="/static/css/style.css" />
+    <link rel="icon" href="/static/img/logo.png" type="image/png" />
+</head>
+<body>
+
+    <!-- ============================================================= -->
+    <!--  HEADER                                                        -->
+    <!-- ============================================================= -->
+    <header id="app-header">
+        <div class="header-left">
+            <img src="/static/img/logo.png" alt="TradeOracle Logo" class="header-logo" id="header-logo" />
+            <div class="brand">
+                <h1 class="brand-name">Trade<span class="accent">Oracle</span></h1>
+                <span class="brand-tagline">AI-Powered Trading Insights</span>
+            </div>
+        </div>
+
+        <div class="search-container" id="search-container">
+            <i data-lucide="search" class="search-icon"></i>
+            <input
+                type="text"
+                id="search-input"
+                placeholder="Search stock ticker (e.g. AAPL, TSLA)..."
+                autocomplete="off"
+                spellcheck="false"
+            />
+            <button id="search-btn" class="btn-primary">
+                <i data-lucide="trending-up"></i>
+                <span>Predict</span>
+            </button>
+        </div>
+
+        <div class="header-right">
+            <div class="live-badge" id="live-badge">
+                <span class="live-dot"></span>
+                LIVE
+            </div>
+        </div>
+    </header>
+
+    <!-- ============================================================= -->
+    <!--  MAIN CONTENT                                                  -->
+    <!-- ============================================================= -->
+    <main id="app-main">
+        <!-- LEFT: Dashboard -->
+        <section class="dashboard" id="dashboard">
+
+            <!-- Welcome / Empty State -->
+            <div class="empty-state" id="empty-state">
+                <div class="empty-icon-wrap">
+                    <i data-lucide="bar-chart-3" class="empty-icon"></i>
+                </div>
+                <h2>Welcome to Trade<span class="accent">Oracle</span></h2>
+                <p>Enter a stock ticker above to get AI-powered price predictions,<br />technical analysis, and interactive charts.</p>
+                <div class="quick-picks">
+                    <span class="quick-pick" data-ticker="AAPL">AAPL</span>
+                    <span class="quick-pick" data-ticker="TSLA">TSLA</span>
+                    <span class="quick-pick" data-ticker="GOOGL">GOOGL</span>
+                    <span class="quick-pick" data-ticker="NVDA">NVDA</span>
+                    <span class="quick-pick" data-ticker="AMZN">AMZN</span>
+                    <span class="quick-pick" data-ticker="MSFT">MSFT</span>
+                </div>
+            </div>
+
+            <!-- Loading State -->
+            <div class="loading-state hidden" id="loading-state">
+                <div class="loader-ring">
+                    <div class="loader-ring-inner"></div>
+                </div>
+                <h3>Analyzing <span id="loading-ticker">AAPL</span>…</h3>
+                <p class="loading-sub">Training ML models & generating forecast</p>
+                <div class="loading-steps" id="loading-steps">
+                    <div class="step active" id="step-fetch"><i data-lucide="download-cloud"></i> Fetching market data</div>
+                    <div class="step" id="step-features"><i data-lucide="cpu"></i> Engineering features</div>
+                    <div class="step" id="step-train"><i data-lucide="brain"></i> Training ML models</div>
+                    <div class="step" id="step-predict"><i data-lucide="sparkles"></i> Generating predictions</div>
+                </div>
+            </div>
+
+            <!-- Error State -->
+            <div class="error-state hidden" id="error-state">
+                <i data-lucide="alert-triangle" class="error-icon"></i>
+                <h3>Something went wrong</h3>
+                <p id="error-message">Could not fetch data for the given ticker.</p>
+                <button class="btn-primary" id="error-retry-btn">
+                    <i data-lucide="refresh-cw"></i> Try Again
+                </button>
+            </div>
+
+            <!-- Results -->
+            <div class="results hidden" id="results">
+
+                <!-- Stock Header -->
+                <div class="stock-header" id="stock-header">
+                    <div class="stock-title">
+                        <h2 id="stock-name">Apple Inc.</h2>
+                        <span class="stock-symbol" id="stock-symbol">AAPL</span>
+                        <span class="stock-sector" id="stock-sector">Technology</span>
+                    </div>
+                    <div class="stock-price-block">
+                        <span class="current-price" id="current-price">$0.00</span>
+                        <span class="price-change positive" id="price-change">+$0.00 (+0.00%)</span>
+                    </div>
+                </div>
+
+                <!-- Stats Cards -->
+                <div class="stats-grid" id="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-icon"><i data-lucide="building-2"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-label">Market Cap</span>
+                            <span class="stat-value" id="stat-market-cap">—</span>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon"><i data-lucide="ratio"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-label">P/E Ratio</span>
+                            <span class="stat-value" id="stat-pe">—</span>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon"><i data-lucide="arrow-up-circle"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-label">52W High</span>
+                            <span class="stat-value" id="stat-52high">—</span>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon"><i data-lucide="arrow-down-circle"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-label">52W Low</span>
+                            <span class="stat-value" id="stat-52low">—</span>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon"><i data-lucide="bar-chart-2"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-label">Avg Volume</span>
+                            <span class="stat-value" id="stat-volume">—</span>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon"><i data-lucide="coins"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-label">EPS</span>
+                            <span class="stat-value" id="stat-eps">—</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Chart Section -->
+                <div class="chart-section glass-card" id="chart-section">
+                    <div class="chart-header">
+                        <h3><i data-lucide="line-chart"></i> Price History & Prediction</h3>
+                        <div class="chart-legend">
+                            <span class="legend-item"><span class="legend-dot history"></span>Historical</span>
+                            <span class="legend-item"><span class="legend-dot prediction"></span>Predicted</span>
+                        </div>
+                    </div>
+                    <div class="chart-wrapper">
+                        <canvas id="price-chart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Prediction + Indicators Row -->
+                <div class="prediction-row">
+                    <!-- 7-Day Forecast -->
+                    <div class="forecast-card glass-card" id="forecast-card">
+                        <div class="card-header">
+                            <h3><i data-lucide="sparkles"></i> 7-Day Forecast</h3>
+                            <div class="model-badge" id="model-accuracy">
+                                <i data-lucide="check-circle-2"></i>
+                                <span>R² 0.00</span>
+                            </div>
+                        </div>
+                        <div class="forecast-list" id="forecast-list">
+                            <!-- Filled by JS -->
+                        </div>
+                        <div class="model-metrics" id="model-metrics">
+                            <div class="metric">
+                                <span class="metric-label">Mean Abs Error</span>
+                                <span class="metric-value" id="metric-mae">—</span>
+                            </div>
+                            <div class="metric">
+                                <span class="metric-label">Training Samples</span>
+                                <span class="metric-value" id="metric-samples">—</span>
+                            </div>
+                            <div class="metric">
+                                <span class="metric-label">Model Type</span>
+                                <span class="metric-value">RF + LR Ensemble</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Technical Indicators -->
+                    <div class="indicators-card glass-card" id="indicators-card">
+                        <div class="card-header">
+                            <h3><i data-lucide="activity"></i> Technical Indicators</h3>
+                        </div>
+                        <div class="indicator-list">
+                            <div class="indicator-row">
+                                <span class="ind-label">SMA (20)</span>
+                                <span class="ind-value" id="ind-sma20">—</span>
+                            </div>
+                            <div class="indicator-row">
+                                <span class="ind-label">SMA (50)</span>
+                                <span class="ind-value" id="ind-sma50">—</span>
+                            </div>
+                            <div class="indicator-row">
+                                <span class="ind-label">RSI (14)</span>
+                                <span class="ind-value" id="ind-rsi">—</span>
+                                <div class="rsi-bar-wrap">
+                                    <div class="rsi-bar" id="rsi-bar"></div>
+                                </div>
+                            </div>
+                            <div class="indicator-row">
+                                <span class="ind-label">MACD</span>
+                                <span class="ind-value" id="ind-macd">—</span>
+                            </div>
+                            <div class="indicator-row">
+                                <span class="ind-label">MACD Signal</span>
+                                <span class="ind-value" id="ind-macd-signal">—</span>
+                            </div>
+                            <div class="indicator-row">
+                                <span class="ind-label">Volatility</span>
+                                <span class="ind-value" id="ind-volatility">—</span>
+                            </div>
+                        </div>
+                        <div class="signal-summary" id="signal-summary">
+                            <div class="signal-badge" id="signal-badge">
+                                <i data-lucide="zap"></i>
+                                <span id="signal-text">Neutral</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- RIGHT: Trending Sidebar -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <h3><i data-lucide="flame"></i> Trending Stocks</h3>
+            </div>
+            <div class="trending-list" id="trending-list">
+                <!-- Skeleton loaders -->
+                <div class="trending-skeleton"><div class="skel-line"></div><div class="skel-line short"></div></div>
+                <div class="trending-skeleton"><div class="skel-line"></div><div class="skel-line short"></div></div>
+                <div class="trending-skeleton"><div class="skel-line"></div><div class="skel-line short"></div></div>
+                <div class="trending-skeleton"><div class="skel-line"></div><div class="skel-line short"></div></div>
+                <div class="trending-skeleton"><div class="skel-line"></div><div class="skel-line short"></div></div>
+                <div class="trending-skeleton"><div class="skel-line"></div><div class="skel-line short"></div></div>
+            </div>
+            <div class="sidebar-footer">
+                <p class="disclaimer"><i data-lucide="info"></i> Predictions are for educational purposes only. Not financial advice.</p>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Scripts -->
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
