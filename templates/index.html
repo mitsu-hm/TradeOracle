@@ -280,7 +280,49 @@
         </aside>
     </main>
 
+    <!-- Animated particle background -->
+    <canvas id="particles" style="position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:0;opacity:0.4;"></canvas>
+
+    <!-- Footer -->
+    <footer style="text-align:center;padding:1.2rem;color:#55556a;font-size:0.7rem;border-top:1px solid rgba(255,255,255,0.04);position:relative;z-index:1;">
+        <p>TradeOracle &mdash; AI-Powered Stock Prediction Engine &bull; Built with Python, Flask &amp; Machine Learning</p>
+    </footer>
+
     <!-- Scripts -->
     <script src="/static/js/app.js"></script>
+    <script>
+    // Subtle floating particle background
+    (function() {
+        const canvas = document.getElementById('particles');
+        const ctx = canvas.getContext('2d');
+        let w, h, particles = [];
+        function resize() { w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; }
+        window.addEventListener('resize', resize); resize();
+        function Particle() {
+            this.x = Math.random() * w;
+            this.y = Math.random() * h;
+            this.r = Math.random() * 1.5 + 0.5;
+            this.dx = (Math.random() - 0.5) * 0.3;
+            this.dy = (Math.random() - 0.5) * 0.3;
+            this.color = Math.random() > 0.5 ? 'rgba(0,212,255,' : 'rgba(124,58,237,';
+            this.alpha = Math.random() * 0.5 + 0.1;
+        }
+        for (let i = 0; i < 50; i++) particles.push(new Particle());
+        function draw() {
+            ctx.clearRect(0, 0, w, h);
+            particles.forEach(p => {
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                ctx.fillStyle = p.color + p.alpha + ')';
+                ctx.fill();
+                p.x += p.dx; p.y += p.dy;
+                if (p.x < 0 || p.x > w) p.dx *= -1;
+                if (p.y < 0 || p.y > h) p.dy *= -1;
+            });
+            requestAnimationFrame(draw);
+        }
+        draw();
+    })();
+    </script>
 </body>
 </html>

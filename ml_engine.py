@@ -5,9 +5,9 @@ Uses ensemble of Random Forest + Linear Regression with technical indicators
 
 import numpy as np
 import pandas as pd
-import yfinance as yf
+from data_provider import fetch_history, fetch_info
 from sklearn.ensemble import RandomForestRegressor
-from sklearn.linear_model import LinearRegression
+from sklearn.linear_model import Ridge
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import r2_score, mean_absolute_error
 from datetime import datetime, timedelta
@@ -28,7 +28,7 @@ class StockPredictor:
             random_state=42,
             n_jobs=-1,
         )
-        self.lr_model = LinearRegression()
+        self.lr_model = Ridge(alpha=10.0)
         self.scaler = StandardScaler()
         self.is_trained = False
 
@@ -140,17 +140,12 @@ class StockPredictor:
     # ------------------------------------------------------------------ #
 
     def fetch_data(self, ticker: str, period: str = "2y") -> pd.DataFrame:
-        """Download historical data from Yahoo Finance."""
-        stock = yf.Ticker(ticker)
-        df = stock.history(period=period)
-        if df.empty:
-            raise ValueError(f"No data found for ticker '{ticker}'")
-        return df
+        """Download historical data with retry & fallback."""
+        return fetch_history(ticker, period)
 
     def get_stock_info(self, ticker: str) -> dict:
         """Return metadata / fundamentals for the ticker."""
-        stock = yf.Ticker(ticker)
-        info = stock.info
+        info = fetch_info(ticker)
         return {
             "name": info.get("shortName", ticker),
             "symbol": ticker.upper(),
@@ -178,6 +173,7 @@ class StockPredictor:
 
         # 2. Features
         features = self._engineer_features(df)
+        features.replace([np.inf, -np.inf], np.nan, inplace=True)
         features = features.dropna()
 
         if len(features) < 60:

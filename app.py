@@ -6,7 +6,7 @@ REST API for stock data, ML predictions, and trending stocks.
 from flask import Flask, render_template, jsonify, request
 from flask_cors import CORS
 from ml_engine import StockPredictor
-import yfinance as yf
+from data_provider import fetch_history, fetch_info
 import traceback
 
 app = Flask(__name__)
@@ -56,7 +56,7 @@ def get_stock(ticker: str):
             )
 
         current_price = round(float(df["Close"].iloc[-1]), 2)
-        prev_close = round(float(df["Close"].iloc[-2]), 2)
+        prev_close = round(float(df["Close"].iloc[-2]), 2) if len(df) > 1 else current_price
 
         return jsonify(
             {
@@ -68,7 +68,7 @@ def get_stock(ticker: str):
                 "price_change": round(current_price - prev_close, 2),
                 "price_change_pct": round(
                     ((current_price - prev_close) / prev_close) * 100, 2
-                ),
+                ) if prev_close else 0,
             }
         )
     except Exception as e:
@@ -85,7 +85,18 @@ def predict_stock(ticker: str):
         days = min(max(days, 1), 30)  # clamp 1-30
 
         result = predictor.train_and_predict(ticker, forecast_days=days)
-        return jsonify({"success": True, **result})
+        response = {
+            "success": True,
+            "current_price": result.get("current_price"),
+            "previous_close": result.get("previous_close"),
+            "price_change": result.get("price_change"),
+            "price_change_pct": result.get("price_change_pct"),
+            "predictions": result.get("predictions", []),
+            "historical": result.get("historical", []),
+            "indicators": result.get("indicators", {}),
+            "model_metrics": result.get("model_metrics", {}),
+        }
+        return jsonify(response)
     except Exception as e:
         traceback.print_exc()
         return jsonify({"success": False, "error": str(e)}), 400
@@ -97,8 +108,7 @@ def trending():
     stocks = []
     for t in TRENDING_TICKERS:
         try:
-            stock = yf.Ticker(t)
-            hist = stock.history(period="5d")
+            hist = fetch_history(t, period="5d")
             if hist.empty:
                 continue
             current = round(float(hist["Close"].iloc[-1]), 2)
@@ -106,7 +116,7 @@ def trending():
             change = round(current - prev, 2)
             change_pct = round((change / prev) * 100, 2) if prev else 0
 
-            info = stock.info
+            info = fetch_info(t)
             stocks.append(
                 {
                     "symbol": t,
@@ -116,7 +126,8 @@ def trending():
                     "change_pct": change_pct,
                 }
             )
-        except Exception:
+        except Exception as e:
+            print(f"Error fetching {t}: {e}")
             continue
 
     return jsonify({"success": True, "stocks": stocks})

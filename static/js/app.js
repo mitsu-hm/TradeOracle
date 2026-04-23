@@ -48,6 +48,27 @@ function formatDate(dateStr) {
     return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
+/* Animate a number counting up */
+function animateValue(el, end, prefix = "", suffix = "", duration = 600) {
+    const start = 0;
+    const startTime = performance.now();
+    const formatted = typeof end === "string" ? end : null;
+    const numEnd = typeof end === "number" ? end : parseFloat(end);
+    if (isNaN(numEnd)) { el.textContent = prefix + (formatted || end) + suffix; return; }
+    function tick(now) {
+        const elapsed = now - startTime;
+        const progress = Math.min(elapsed / duration, 1);
+        const eased = 1 - Math.pow(1 - progress, 3); // ease-out cubic
+        const current = start + (numEnd - start) * eased;
+        if (Math.abs(numEnd) >= 1e9) el.textContent = prefix + (current / 1e9).toFixed(2) + "B" + suffix;
+        else if (Math.abs(numEnd) >= 1e6) el.textContent = prefix + (current / 1e6).toFixed(2) + "M" + suffix;
+        else el.textContent = prefix + current.toFixed(2) + suffix;
+        if (progress < 1) requestAnimationFrame(tick);
+        else el.textContent = prefix + (formatted || formatPrice(numEnd).replace("$", "")) + suffix;
+    }
+    requestAnimationFrame(tick);
+}
+
 /* ============================================================= */
 /*  Loading animation steps                                        */
 /* ============================================================= */
@@ -139,6 +160,9 @@ async function predict(ticker) {
 
         renderResults(predData, infoData);
         showOnly(results);
+
+        // Smooth scroll to results
+        results.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
         clearInterval(stepAnim);
         errorMessage.textContent = err.message;
@@ -164,13 +188,20 @@ function renderResults(pred, info) {
     changeEl.textContent = `${sign}$${pred.price_change.toFixed(2)} (${sign}${pred.price_change_pct.toFixed(2)}%)`;
     changeEl.className = `price-change ${pred.price_change >= 0 ? "positive" : "negative"}`;
 
-    // Stats
-    document.getElementById("stat-market-cap").textContent = stockInfo.market_cap ? formatNumber(stockInfo.market_cap) : "—";
-    document.getElementById("stat-pe").textContent = stockInfo.pe_ratio ? stockInfo.pe_ratio.toFixed(2) : "—";
-    document.getElementById("stat-52high").textContent = stockInfo.week_52_high ? formatPrice(stockInfo.week_52_high) : "—";
-    document.getElementById("stat-52low").textContent = stockInfo.week_52_low ? formatPrice(stockInfo.week_52_low) : "—";
-    document.getElementById("stat-volume").textContent = stockInfo.avg_volume ? formatNumber(stockInfo.avg_volume) : "—";
-    document.getElementById("stat-eps").textContent = stockInfo.eps ? "$" + stockInfo.eps.toFixed(2) : "—";
+    // Stats — with count-up animation
+    const mcEl = document.getElementById("stat-market-cap");
+    const peEl = document.getElementById("stat-pe");
+    const h52El = document.getElementById("stat-52high");
+    const l52El = document.getElementById("stat-52low");
+    const volEl = document.getElementById("stat-volume");
+    const epsEl = document.getElementById("stat-eps");
+
+    mcEl.textContent = stockInfo.market_cap ? formatNumber(stockInfo.market_cap) : "--";
+    peEl.textContent = stockInfo.pe_ratio ? stockInfo.pe_ratio.toFixed(2) : "--";
+    h52El.textContent = stockInfo.week_52_high ? formatPrice(stockInfo.week_52_high) : "--";
+    l52El.textContent = stockInfo.week_52_low ? formatPrice(stockInfo.week_52_low) : "--";
+    volEl.textContent = stockInfo.avg_volume ? formatNumber(stockInfo.avg_volume) : "--";
+    epsEl.textContent = stockInfo.eps ? "$" + stockInfo.eps.toFixed(2) : "--";
 
     // Chart
     renderChart(pred.historical, pred.predictions);
