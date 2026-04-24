@@ -406,6 +406,40 @@ document.querySelectorAll(".nav-tab").forEach(tab => {
 });
 
 /* ============================================================= */
+/*  Theme Toggle                                                   */
+/* ============================================================= */
+
+const THEME_KEY = "tradeoracle_theme";
+
+function getTheme() {
+    return localStorage.getItem(THEME_KEY) || "dark";
+}
+
+function setTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem(THEME_KEY, theme);
+    // Update chart grid/tick colors if chart exists
+    if (priceChart) {
+        const gridColor = theme === "light" ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.03)";
+        const tickColor = theme === "light" ? "#8a8aa2" : "#55556a";
+        priceChart.options.scales.x.grid.color = gridColor;
+        priceChart.options.scales.y.grid.color = gridColor;
+        priceChart.options.scales.x.ticks.color = tickColor;
+        priceChart.options.scales.y.ticks.color = tickColor;
+        priceChart.update("none");
+    }
+}
+
+function toggleTheme() {
+    const current = getTheme();
+    setTheme(current === "dark" ? "light" : "dark");
+    if (window.lucide) lucide.createIcons();
+}
+
+// Apply saved theme immediately (before DOM ready to avoid flash)
+setTheme(getTheme());
+
+/* ============================================================= */
 /*  Init                                                           */
 /* ============================================================= */
 
@@ -417,6 +451,12 @@ document.addEventListener("DOMContentLoaded", () => {
     if (typeof initTimeframeTabs === "function") initTimeframeTabs();
     if (typeof initAnnotations === "function") initAnnotations();
     if (typeof initPaperTrading === "function") initPaperTrading();
+
+    // Theme toggle
+    const themeToggle = document.getElementById("theme-toggle");
+    if (themeToggle) {
+        themeToggle.addEventListener("click", toggleTheme);
+    }
 
     // Set default tab
     switchTab("dashboard");
