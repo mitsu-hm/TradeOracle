@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt && \
     pip install --no-cache-dir gunicorn
 
 # Copy app
-COPY app.py ml_engine.py ./
+COPY app.py ml_engine.py data_provider.py ./
 COPY static static/
 COPY templates templates/
 
