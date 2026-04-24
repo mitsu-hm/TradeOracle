@@ -1,10 +1,11 @@
 /* ============================================================= */
-/*  TradeOracle — Frontend Application                            */
+/*  TradeOracle — Core Frontend Application                        */
 /* ============================================================= */
 
 const API = "";
 let priceChart = null;
 let currentTicker = "";
+let currentPredData = null;
 
 /* ---------- DOM refs ---------- */
 const searchInput   = document.getElementById("search-input");
@@ -16,13 +17,14 @@ const results       = document.getElementById("results");
 const loadingTicker = document.getElementById("loading-ticker");
 const errorMessage  = document.getElementById("error-message");
 const errorRetry    = document.getElementById("error-retry-btn");
+const paperPanel    = document.getElementById("paper-trading-panel");
 
 /* ============================================================= */
 /*  Helpers                                                        */
 /* ============================================================= */
 
-function show(el)  { el.classList.remove("hidden"); }
-function hide(el)  { el.classList.add("hidden"); }
+function show(el)  { if (el) el.classList.remove("hidden"); }
+function hide(el)  { if (el) el.classList.add("hidden"); }
 
 function showOnly(target) {
     [emptyState, loadingState, errorState, results].forEach(el => hide(el));
@@ -48,25 +50,32 @@ function formatDate(dateStr) {
     return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-/* Animate a number counting up */
-function animateValue(el, end, prefix = "", suffix = "", duration = 600) {
-    const start = 0;
-    const startTime = performance.now();
-    const formatted = typeof end === "string" ? end : null;
-    const numEnd = typeof end === "number" ? end : parseFloat(end);
-    if (isNaN(numEnd)) { el.textContent = prefix + (formatted || end) + suffix; return; }
-    function tick(now) {
-        const elapsed = now - startTime;
-        const progress = Math.min(elapsed / duration, 1);
-        const eased = 1 - Math.pow(1 - progress, 3); // ease-out cubic
-        const current = start + (numEnd - start) * eased;
-        if (Math.abs(numEnd) >= 1e9) el.textContent = prefix + (current / 1e9).toFixed(2) + "B" + suffix;
-        else if (Math.abs(numEnd) >= 1e6) el.textContent = prefix + (current / 1e6).toFixed(2) + "M" + suffix;
-        else el.textContent = prefix + current.toFixed(2) + suffix;
-        if (progress < 1) requestAnimationFrame(tick);
-        else el.textContent = prefix + (formatted || formatPrice(numEnd).replace("$", "")) + suffix;
+/* ============================================================= */
+/*  Tab Navigation (Dashboard vs Paper Trading)                    */
+/* ============================================================= */
+
+let activeTab = "dashboard";
+
+function switchTab(tab) {
+    activeTab = tab;
+    document.querySelectorAll(".nav-tab").forEach(t => t.classList.toggle("active", t.dataset.tab === tab));
+
+    if (tab === "dashboard") {
+        show(document.getElementById("dashboard"));
+        hide(paperPanel);
+        // Show appropriate dashboard state
+        if (currentTicker && currentPredData) showOnly(results);
+        else showOnly(emptyState);
+    } else if (tab === "trading") {
+        hide(emptyState); hide(loadingState); hide(errorState); hide(results);
+        hide(document.querySelector(".dashboard > .empty-state"));
+        show(paperPanel);
+        if (typeof initPaperTrading === "function") initPaperTrading();
+        if (currentTicker && typeof updateTradeTicker === "function") {
+            const price = currentPredData?.current_price;
+            updateTradeTicker(currentTicker, price);
+        }
     }
-    requestAnimationFrame(tick);
 }
 
 /* ============================================================= */
@@ -143,25 +152,40 @@ async function predict(ticker) {
     searchInput.value = ticker;
     loadingTicker.textContent = ticker;
 
+    // Switch to dashboard tab if on trading
+    if (activeTab !== "dashboard") switchTab("dashboard");
+
     showOnly(loadingState);
     resetLoadingSteps();
     const stepAnim = animateLoadingSteps();
 
     try {
-        // Fetch prediction and stock info in parallel
         const [predData, infoData] = await Promise.all([
             fetchPrediction(ticker),
             fetchStockInfo(ticker),
         ]);
 
         clearInterval(stepAnim);
-
         if (!predData.success) throw new Error(predData.error || "Prediction failed");
 
+        currentPredData = predData;
         renderResults(predData, infoData);
         showOnly(results);
 
-        // Smooth scroll to results
+        // Update paper trading ticker
+        if (typeof updateTradeTicker === "function") {
+            updateTradeTicker(ticker, predData.current_price);
+        }
+
+        // Draw annotations
+        if (typeof renderAnnotationList === "function") renderAnnotationList();
+        if (typeof drawAnnotationsOnChart === "function") setTimeout(drawAnnotationsOnChart, 300);
+
+        // Reset timeframe to 3mo
+        document.querySelectorAll(".tf-tab").forEach(t => t.classList.remove("active"));
+        document.querySelector('.tf-tab[data-tf="3mo"]')?.classList.add("active");
+        hide(document.getElementById("tf-stats-bar"));
+
         results.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
         clearInterval(stepAnim);
@@ -175,49 +199,33 @@ async function predict(ticker) {
 /* ============================================================= */
 
 function renderResults(pred, info) {
-    // Stock header
     const stockInfo = info.success ? info.info : {};
     document.getElementById("stock-name").textContent = stockInfo.name || currentTicker;
     document.getElementById("stock-symbol").textContent = currentTicker;
     document.getElementById("stock-sector").textContent = stockInfo.sector || "";
 
-    // Price
     document.getElementById("current-price").textContent = formatPrice(pred.current_price);
     const changeEl = document.getElementById("price-change");
     const sign = pred.price_change >= 0 ? "+" : "";
     changeEl.textContent = `${sign}$${pred.price_change.toFixed(2)} (${sign}${pred.price_change_pct.toFixed(2)}%)`;
     changeEl.className = `price-change ${pred.price_change >= 0 ? "positive" : "negative"}`;
 
-    // Stats — with count-up animation
-    const mcEl = document.getElementById("stat-market-cap");
-    const peEl = document.getElementById("stat-pe");
-    const h52El = document.getElementById("stat-52high");
-    const l52El = document.getElementById("stat-52low");
-    const volEl = document.getElementById("stat-volume");
-    const epsEl = document.getElementById("stat-eps");
+    document.getElementById("stat-market-cap").textContent = stockInfo.market_cap ? formatNumber(stockInfo.market_cap) : "--";
+    document.getElementById("stat-pe").textContent = stockInfo.pe_ratio ? stockInfo.pe_ratio.toFixed(2) : "--";
+    document.getElementById("stat-52high").textContent = stockInfo.week_52_high ? formatPrice(stockInfo.week_52_high) : "--";
+    document.getElementById("stat-52low").textContent = stockInfo.week_52_low ? formatPrice(stockInfo.week_52_low) : "--";
+    document.getElementById("stat-volume").textContent = stockInfo.avg_volume ? formatNumber(stockInfo.avg_volume) : "--";
+    document.getElementById("stat-eps").textContent = stockInfo.eps ? "$" + stockInfo.eps.toFixed(2) : "--";
 
-    mcEl.textContent = stockInfo.market_cap ? formatNumber(stockInfo.market_cap) : "--";
-    peEl.textContent = stockInfo.pe_ratio ? stockInfo.pe_ratio.toFixed(2) : "--";
-    h52El.textContent = stockInfo.week_52_high ? formatPrice(stockInfo.week_52_high) : "--";
-    l52El.textContent = stockInfo.week_52_low ? formatPrice(stockInfo.week_52_low) : "--";
-    volEl.textContent = stockInfo.avg_volume ? formatNumber(stockInfo.avg_volume) : "--";
-    epsEl.textContent = stockInfo.eps ? "$" + stockInfo.eps.toFixed(2) : "--";
-
-    // Chart
     renderChart(pred.historical, pred.predictions);
-
-    // Forecast list
     renderForecast(pred.predictions);
 
-    // Model metrics
     document.getElementById("model-accuracy").querySelector("span").textContent = `R² ${pred.model_metrics.r2_score.toFixed(3)}`;
     document.getElementById("metric-mae").textContent = "$" + pred.model_metrics.mae.toFixed(2);
     document.getElementById("metric-samples").textContent = formatNumber(pred.model_metrics.training_samples);
 
-    // Indicators
     renderIndicators(pred.indicators);
 
-    // Re-init lucide icons for new DOM
     if (window.lucide) lucide.createIcons();
 }
 
@@ -227,20 +235,13 @@ function renderResults(pred, info) {
 
 function renderChart(historical, predictions) {
     const ctx = document.getElementById("price-chart").getContext("2d");
-
     if (priceChart) priceChart.destroy();
 
     const histLabels = historical.map(h => h.date);
     const histPrices = historical.map(h => h.close);
-
     const predLabels = predictions.map(p => p.date);
     const predPrices = predictions.map(p => p.predicted_price);
 
-    // Bridge: connect last historical point to first prediction
-    const allPredLabels = [histLabels[histLabels.length - 1], ...predLabels];
-    const allPredPrices = [histPrices[histPrices.length - 1], ...predPrices];
-
-    // Gradient for historical line
     const gradientHist = ctx.createLinearGradient(0, 0, 0, 350);
     gradientHist.addColorStop(0, "rgba(0, 212, 255, 0.25)");
     gradientHist.addColorStop(1, "rgba(0, 212, 255, 0.0)");
@@ -259,27 +260,17 @@ function renderChart(historical, predictions) {
                     data: [...histPrices, ...new Array(predLabels.length).fill(null)],
                     borderColor: "#00d4ff",
                     backgroundColor: gradientHist,
-                    borderWidth: 2,
-                    fill: true,
-                    tension: 0.3,
-                    pointRadius: 0,
-                    pointHoverRadius: 5,
-                    pointHoverBackgroundColor: "#00d4ff",
+                    borderWidth: 2, fill: true, tension: 0.3,
+                    pointRadius: 0, pointHoverRadius: 5, pointHoverBackgroundColor: "#00d4ff",
                 },
                 {
                     label: "Predicted Price",
                     data: [...new Array(histLabels.length - 1).fill(null), histPrices[histPrices.length - 1], ...predPrices],
                     borderColor: "#7c3aed",
                     backgroundColor: gradientPred,
-                    borderWidth: 2.5,
-                    borderDash: [6, 4],
-                    fill: true,
-                    tension: 0.3,
-                    pointRadius: 4,
-                    pointBackgroundColor: "#7c3aed",
-                    pointBorderColor: "#fff",
-                    pointBorderWidth: 1.5,
-                    pointHoverRadius: 7,
+                    borderWidth: 2.5, borderDash: [6, 4], fill: true, tension: 0.3,
+                    pointRadius: 4, pointBackgroundColor: "#7c3aed",
+                    pointBorderColor: "#fff", pointBorderWidth: 1.5, pointHoverRadius: 7,
                 },
             ],
         },
@@ -287,16 +278,14 @@ function renderChart(historical, predictions) {
             responsive: true,
             maintainAspectRatio: false,
             interaction: { mode: "index", intersect: false },
+            onClick: (typeof handleChartClick === "function") ? handleChartClick : undefined,
             plugins: {
                 legend: { display: false },
                 tooltip: {
                     backgroundColor: "rgba(13, 13, 20, 0.95)",
-                    titleColor: "#eaeaf0",
-                    bodyColor: "#eaeaf0",
-                    borderColor: "rgba(255,255,255,0.08)",
-                    borderWidth: 1,
-                    cornerRadius: 10,
-                    padding: 12,
+                    titleColor: "#eaeaf0", bodyColor: "#eaeaf0",
+                    borderColor: "rgba(255,255,255,0.08)", borderWidth: 1,
+                    cornerRadius: 10, padding: 12,
                     titleFont: { family: "'Inter'", weight: "600" },
                     bodyFont: { family: "'JetBrains Mono'" },
                     callbacks: {
@@ -310,20 +299,11 @@ function renderChart(historical, predictions) {
             scales: {
                 x: {
                     grid: { color: "rgba(255,255,255,0.03)" },
-                    ticks: {
-                        color: "#55556a",
-                        font: { size: 10, family: "'Inter'" },
-                        maxTicksLimit: 12,
-                        maxRotation: 0,
-                    },
+                    ticks: { color: "#55556a", font: { size: 10, family: "'Inter'" }, maxTicksLimit: 12, maxRotation: 0 },
                 },
                 y: {
                     grid: { color: "rgba(255,255,255,0.03)" },
-                    ticks: {
-                        color: "#55556a",
-                        font: { size: 11, family: "'JetBrains Mono'" },
-                        callback: v => "$" + v.toFixed(0),
-                    },
+                    ticks: { color: "#55556a", font: { size: 11, family: "'JetBrains Mono'" }, callback: v => "$" + v.toFixed(0) },
                 },
             },
         },
@@ -360,14 +340,12 @@ function renderIndicators(ind) {
     document.getElementById("ind-macd-signal").textContent = ind.macd_signal.toFixed(4);
     document.getElementById("ind-volatility").textContent = (ind.volatility * 100).toFixed(2) + "%";
 
-    // RSI bar
     const rsiBar = document.getElementById("rsi-bar");
     rsiBar.style.width = ind.rsi_14 + "%";
     if (ind.rsi_14 > 70) rsiBar.style.background = "#ef4444";
     else if (ind.rsi_14 < 30) rsiBar.style.background = "#22c55e";
     else rsiBar.style.background = "#00d4ff";
 
-    // Signal
     const badge = document.getElementById("signal-badge");
     const signalText = document.getElementById("signal-text");
     badge.className = "signal-badge";
@@ -405,7 +383,6 @@ function renderTrending(stocks) {
             </div>`;
     }).join("");
 
-    // Click handler
     list.querySelectorAll(".trending-item").forEach(item => {
         item.addEventListener("click", () => predict(item.dataset.ticker));
     });
@@ -416,19 +393,16 @@ function renderTrending(stocks) {
 /* ============================================================= */
 
 searchBtn.addEventListener("click", () => predict(searchInput.value));
+searchInput.addEventListener("keydown", e => { if (e.key === "Enter") predict(searchInput.value); });
+errorRetry.addEventListener("click", () => { if (currentTicker) predict(currentTicker); else showOnly(emptyState); });
 
-searchInput.addEventListener("keydown", e => {
-    if (e.key === "Enter") predict(searchInput.value);
-});
-
-errorRetry.addEventListener("click", () => {
-    if (currentTicker) predict(currentTicker);
-    else showOnly(emptyState);
-});
-
-// Quick picks
 document.querySelectorAll(".quick-pick").forEach(el => {
     el.addEventListener("click", () => predict(el.dataset.ticker));
+});
+
+// Nav tabs
+document.querySelectorAll(".nav-tab").forEach(tab => {
+    tab.addEventListener("click", () => switchTab(tab.dataset.tab));
 });
 
 /* ============================================================= */
@@ -438,4 +412,12 @@ document.querySelectorAll(".quick-pick").forEach(el => {
 document.addEventListener("DOMContentLoaded", () => {
     if (window.lucide) lucide.createIcons();
     fetchTrending();
+
+    // Init sub-modules
+    if (typeof initTimeframeTabs === "function") initTimeframeTabs();
+    if (typeof initAnnotations === "function") initAnnotations();
+    if (typeof initPaperTrading === "function") initPaperTrading();
+
+    // Set default tab
+    switchTab("dashboard");
 });

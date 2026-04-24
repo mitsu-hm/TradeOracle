@@ -52,6 +52,12 @@
         </div>
 
         <div class="header-right">
+            <button class="nav-tab" id="nav-dashboard" data-tab="dashboard">
+                <i data-lucide="line-chart"></i> Dashboard
+            </button>
+            <button class="nav-tab" id="nav-trading" data-tab="trading">
+                <i data-lucide="wallet"></i> Paper Trade
+            </button>
             <div class="live-badge" id="live-badge">
                 <span class="live-dot"></span>
                 LIVE
@@ -174,13 +180,96 @@
                 <div class="chart-section glass-card" id="chart-section">
                     <div class="chart-header">
                         <h3><i data-lucide="line-chart"></i> Price History & Prediction</h3>
-                        <div class="chart-legend">
-                            <span class="legend-item"><span class="legend-dot history"></span>Historical</span>
-                            <span class="legend-item"><span class="legend-dot prediction"></span>Predicted</span>
+                        <div class="chart-controls">
+                            <!-- Timeframe Tabs -->
+                            <div class="timeframe-tabs" id="timeframe-tabs">
+                                <button class="tf-tab" data-tf="1d">1D</button>
+                                <button class="tf-tab" data-tf="5d">5D</button>
+                                <button class="tf-tab" data-tf="1mo">1M</button>
+                                <button class="tf-tab active" data-tf="3mo">3M</button>
+                                <button class="tf-tab" data-tf="1y">1Y</button>
+                                <button class="tf-tab" data-tf="2y">2Y</button>
+                            </div>
+                            <!-- Annotation Toggle -->
+                            <button class="annotation-toggle" id="annotation-toggle" title="Toggle annotations">
+                                <i data-lucide="message-square-plus"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="chart-legend">
+                        <span class="legend-item"><span class="legend-dot history"></span>Historical</span>
+                        <span class="legend-item"><span class="legend-dot prediction"></span>Predicted</span>
+                        <span class="legend-item" id="annotation-legend" style="display:none"><span class="legend-dot annotation"></span>Annotations</span>
+                    </div>
+                    <!-- Timeframe Stats Bar -->
+                    <div class="tf-stats-bar hidden" id="tf-stats-bar">
+                        <div class="tf-stat">
+                            <span class="tf-stat-label">Period Return</span>
+                            <span class="tf-stat-value" id="tf-period-return">—</span>
+                        </div>
+                        <div class="tf-stat">
+                            <span class="tf-stat-label">Period High</span>
+                            <span class="tf-stat-value" id="tf-period-high">—</span>
+                        </div>
+                        <div class="tf-stat">
+                            <span class="tf-stat-label">Period Low</span>
+                            <span class="tf-stat-value" id="tf-period-low">—</span>
+                        </div>
+                        <div class="tf-stat">
+                            <span class="tf-stat-label">Avg Volume</span>
+                            <span class="tf-stat-value" id="tf-avg-volume">—</span>
+                        </div>
+                        <div class="tf-stat">
+                            <span class="tf-stat-label">Data Points</span>
+                            <span class="tf-stat-value" id="tf-data-points">—</span>
                         </div>
                     </div>
                     <div class="chart-wrapper">
                         <canvas id="price-chart"></canvas>
+                    </div>
+                    <!-- Annotation Form (hidden by default) -->
+                    <div class="annotation-form hidden" id="annotation-form">
+                        <div class="annotation-form-header">
+                            <h4><i data-lucide="pen-tool"></i> Add Annotation</h4>
+                            <button class="annotation-close" id="annotation-close">&times;</button>
+                        </div>
+                        <div class="annotation-form-body">
+                            <div class="annotation-field">
+                                <label>Date</label>
+                                <input type="text" id="annotation-date" readonly />
+                            </div>
+                            <div class="annotation-field">
+                                <label>Price</label>
+                                <input type="text" id="annotation-price" readonly />
+                            </div>
+                            <div class="annotation-field">
+                                <label>Note</label>
+                                <textarea id="annotation-text" placeholder="Enter your note..." rows="2"></textarea>
+                            </div>
+                            <div class="annotation-field">
+                                <label>Type</label>
+                                <div class="annotation-types">
+                                    <button class="ann-type-btn active" data-type="note"><i data-lucide="sticky-note"></i> Note</button>
+                                    <button class="ann-type-btn" data-type="flag"><i data-lucide="flag"></i> Flag</button>
+                                    <button class="ann-type-btn" data-type="alert"><i data-lucide="alert-circle"></i> Alert</button>
+                                </div>
+                            </div>
+                            <button class="btn-primary annotation-save" id="annotation-save">
+                                <i data-lucide="save"></i> Save Annotation
+                            </button>
+                        </div>
+                    </div>
+                    <!-- Annotation List -->
+                    <div class="annotation-list hidden" id="annotation-list">
+                        <div class="annotation-list-header">
+                            <h4><i data-lucide="list"></i> Annotations</h4>
+                            <button class="annotation-clear" id="annotation-clear-all" title="Clear all">
+                                <i data-lucide="trash-2"></i>
+                            </button>
+                        </div>
+                        <div class="annotation-items" id="annotation-items">
+                            <!-- Filled by JS -->
+                        </div>
                     </div>
                 </div>
 
@@ -258,6 +347,115 @@
                 </div>
 
             </div>
+
+            <!-- ============================================================= -->
+            <!--  PAPER TRADING PANEL                                           -->
+            <!-- ============================================================= -->
+            <div class="paper-trading-panel hidden" id="paper-trading-panel">
+                <div class="paper-disclaimer">
+                    <i data-lucide="alert-triangle"></i>
+                    <span>SIMULATION MODE — This is paper trading with virtual funds. No real money is involved. Not financial advice.</span>
+                </div>
+
+                <!-- Portfolio Overview -->
+                <div class="portfolio-overview glass-card">
+                    <div class="portfolio-header">
+                        <h3><i data-lucide="wallet"></i> Portfolio Overview</h3>
+                        <button class="btn-sm btn-reset" id="portfolio-reset">
+                            <i data-lucide="rotate-ccw"></i> Reset
+                        </button>
+                    </div>
+                    <div class="portfolio-stats">
+                        <div class="port-stat">
+                            <span class="port-stat-label">Cash Balance</span>
+                            <span class="port-stat-value" id="port-cash">$100,000.00</span>
+                        </div>
+                        <div class="port-stat">
+                            <span class="port-stat-label">Holdings Value</span>
+                            <span class="port-stat-value" id="port-holdings-value">$0.00</span>
+                        </div>
+                        <div class="port-stat">
+                            <span class="port-stat-label">Total Value</span>
+                            <span class="port-stat-value accent" id="port-total">$100,000.00</span>
+                        </div>
+                        <div class="port-stat">
+                            <span class="port-stat-label">Total P&L</span>
+                            <span class="port-stat-value" id="port-pnl">$0.00 (0.00%)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Trade Form -->
+                <div class="trade-form glass-card">
+                    <div class="card-header">
+                        <h3><i data-lucide="arrow-right-left"></i> Execute Trade</h3>
+                    </div>
+                    <div class="trade-form-body">
+                        <div class="trade-form-row">
+                            <div class="trade-field">
+                                <label>Ticker</label>
+                                <input type="text" id="trade-ticker" placeholder="e.g. AAPL" />
+                            </div>
+                            <div class="trade-field">
+                                <label>Shares</label>
+                                <input type="number" id="trade-shares" placeholder="100" min="1" />
+                            </div>
+                            <div class="trade-field">
+                                <label>Market Price</label>
+                                <span class="trade-live-price" id="trade-live-price">—</span>
+                            </div>
+                        </div>
+                        <div class="trade-field">
+                            <label>Estimated Cost</label>
+                            <span class="trade-estimated-cost" id="trade-estimated-cost">—</span>
+                        </div>
+                        <div class="trade-actions">
+                            <button class="btn-trade btn-buy" id="trade-buy">
+                                <i data-lucide="trending-up"></i> Buy
+                            </button>
+                            <button class="btn-trade btn-sell" id="trade-sell">
+                                <i data-lucide="trending-down"></i> Sell
+                            </button>
+                        </div>
+                        <div class="trade-message hidden" id="trade-message"></div>
+                    </div>
+                </div>
+
+                <!-- Holdings -->
+                <div class="holdings-card glass-card">
+                    <div class="card-header">
+                        <h3><i data-lucide="briefcase"></i> Current Holdings</h3>
+                    </div>
+                    <div class="holdings-table-wrap">
+                        <table class="holdings-table" id="holdings-table">
+                            <thead>
+                                <tr>
+                                    <th>Symbol</th>
+                                    <th>Shares</th>
+                                    <th>Avg Cost</th>
+                                    <th>Current</th>
+                                    <th>P&L</th>
+                                </tr>
+                            </thead>
+                            <tbody id="holdings-tbody">
+                                <tr class="empty-holdings"><td colspan="5">No holdings yet. Make your first trade!</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Trade History -->
+                <div class="trade-history-card glass-card">
+                    <div class="card-header">
+                        <h3><i data-lucide="history"></i> Trade History</h3>
+                    </div>
+                    <div class="trade-history-wrap">
+                        <div class="trade-history-list" id="trade-history-list">
+                            <div class="empty-history">No trades yet.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </section>
 
         <!-- RIGHT: Trending Sidebar -->
@@ -289,6 +487,9 @@
     </footer>
 
     <!-- Scripts -->
+    <script src="/static/js/paper-trading.js"></script>
+    <script src="/static/js/timeframe.js"></script>
+    <script src="/static/js/annotations.js"></script>
     <script src="/static/js/app.js"></script>
     <script>
     // Subtle floating particle background
