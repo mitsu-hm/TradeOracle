@@ -186,12 +186,80 @@ function renderPortfolioUI() {
     }
 }
 
+/* ============================================================= */
+/*  Purchase Cooldown — prevents duplicate rapid clicks            */
+/* ============================================================= */
+
+const TRADE_COOLDOWN_MS = 2000; // 2 seconds — configurable
+let lastTradeTime = 0;
+let tradeCooldownActive = false;
+
+function isCooldownActive() {
+    return (Date.now() - lastTradeTime) < TRADE_COOLDOWN_MS;
+}
+
+function startCooldown(buyBtn, sellBtn) {
+    lastTradeTime = Date.now();
+    tradeCooldownActive = true;
+
+    // Disable buttons + show spinner
+    buyBtn.disabled = true;
+    sellBtn.disabled = true;
+    buyBtn.classList.add("btn-cooldown");
+    sellBtn.classList.add("btn-cooldown");
+    const origBuy = buyBtn.innerHTML;
+    const origSell = sellBtn.innerHTML;
+    buyBtn.innerHTML = '<span class="cooldown-spinner"></span> Wait...';
+    sellBtn.innerHTML = '<span class="cooldown-spinner"></span> Wait...';
+
+    setTimeout(() => {
+        buyBtn.disabled = false;
+        sellBtn.disabled = false;
+        buyBtn.classList.remove("btn-cooldown");
+        sellBtn.classList.remove("btn-cooldown");
+        buyBtn.innerHTML = origBuy;
+        sellBtn.innerHTML = origSell;
+        tradeCooldownActive = false;
+        if (window.lucide) lucide.createIcons();
+    }, TRADE_COOLDOWN_MS);
+}
+
+/* ============================================================= */
+/*  Price Validation — cross-check before trade                    */
+/* ============================================================= */
+
+async function validatePrice(ticker, displayedPrice) {
+    try {
+        const resp = await fetch(`/api/validate-price/${ticker}?price=${displayedPrice}`);
+        const data = await resp.json();
+        if (!data.success) return { valid: true, msg: "" }; // fail open
+
+        if (!data.is_valid) {
+            return {
+                valid: false,
+                msg: `⚠️ Price discrepancy detected! Displayed: $${displayedPrice}, Live: $${data.live_price} (${data.discrepancy_pct}% diff). Trade at your own risk.`,
+                livePrice: data.live_price,
+            };
+        }
+        return { valid: true, livePrice: data.live_price, msg: `✓ Price verified: $${data.live_price}` };
+    } catch(e) {
+        console.warn("Price validation failed:", e);
+        return { valid: true, msg: "" }; // fail open — don't block trade
+    }
+}
+
+/* ============================================================= */
+/*  Init Paper Trading with cooldown + validation                  */
+/* ============================================================= */
+
 function initPaperTrading() {
     const tickerInput = document.getElementById("trade-ticker");
     const sharesInput = document.getElementById("trade-shares");
     const livePrice = document.getElementById("trade-live-price");
     const estCost = document.getElementById("trade-estimated-cost");
     const msgEl = document.getElementById("trade-message");
+    const buyBtn = document.getElementById("trade-buy");
+    const sellBtn = document.getElementById("trade-sell");
 
     let currentTradePrice = null;
 
@@ -236,42 +304,57 @@ function initPaperTrading() {
         msgEl.textContent = text;
         msgEl.className = `trade-message ${isError ? 'error' : 'success'}`;
         msgEl.classList.remove("hidden");
-        setTimeout(() => msgEl.classList.add("hidden"), 4000);
+        setTimeout(() => msgEl.classList.add("hidden"), 5000);
     }
 
-    document.getElementById("trade-buy").addEventListener("click", async () => {
+    async function executeTrade(type) {
         const sym = tickerInput.value.trim().toUpperCase();
         const shares = parseInt(sharesInput.value);
         if (!sym) return showMsg("Enter a ticker symbol", true);
         if (!shares || shares < 1) return showMsg("Enter number of shares", true);
 
+        // Cooldown check
+        if (isCooldownActive()) {
+            return showMsg("⏳ Please wait before placing another trade.", true);
+        }
+
+        // Fetch price if needed
         if (!currentTradePrice) {
             const p = await fetchLivePrice(sym);
             if (!p) return showMsg("Could not fetch price for " + sym, true);
             currentTradePrice = p;
         }
 
-        const result = paperEngine.buy(sym, shares, currentTradePrice);
-        showMsg(result.success ? result.message : result.error, !result.success);
-        renderPortfolioUI();
-    });
-
-    document.getElementById("trade-sell").addEventListener("click", async () => {
-        const sym = tickerInput.value.trim().toUpperCase();
-        const shares = parseInt(sharesInput.value);
-        if (!sym) return showMsg("Enter a ticker symbol", true);
-        if (!shares || shares < 1) return showMsg("Enter number of shares", true);
-
-        if (!currentTradePrice) {
-            const p = await fetchLivePrice(sym);
-            if (!p) return showMsg("Could not fetch price for " + sym, true);
-            currentTradePrice = p;
+        // Validate price against live source (non-blocking — warn only)
+        const validation = await validatePrice(sym, currentTradePrice);
+        if (!validation.valid) {
+            const proceed = confirm(
+                validation.msg + "\n\nDo you want to proceed with the trade anyway?"
+            );
+            if (!proceed) return;
+            // Use the live price instead if user proceeds
+            if (validation.livePrice) currentTradePrice = validation.livePrice;
         }
 
-        const result = paperEngine.sell(sym, shares, currentTradePrice);
+        // Execute
+        let result;
+        if (type === "BUY") {
+            result = paperEngine.buy(sym, shares, currentTradePrice);
+        } else {
+            result = paperEngine.sell(sym, shares, currentTradePrice);
+        }
+
         showMsg(result.success ? result.message : result.error, !result.success);
         renderPortfolioUI();
-    });
+
+        // Start cooldown on success
+        if (result.success) {
+            startCooldown(buyBtn, sellBtn);
+        }
+    }
+
+    buyBtn.addEventListener("click", () => executeTrade("BUY"));
+    sellBtn.addEventListener("click", () => executeTrade("SELL"));
 
     document.getElementById("portfolio-reset").addEventListener("click", () => {
         if (confirm("Reset portfolio to $100,000? All trade history will be lost.")) {

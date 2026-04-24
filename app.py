@@ -216,6 +216,116 @@ def trending():
 
 
 # ------------------------------------------------------------------ #
+#  Price Validation — cross-check against live source
+# ------------------------------------------------------------------ #
+
+import requests as _requests
+import logging
+
+_price_logger = logging.getLogger("price_validation")
+_price_logger.setLevel(logging.INFO)
+if not _price_logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("[%(asctime)s] %(levelname)s %(message)s"))
+    _price_logger.addHandler(_handler)
+
+
+def _fetch_live_price_google(ticker: str) -> float | None:
+    """
+    Fetch a live price from Google Finance as a secondary validation source.
+    Falls back to Yahoo v8 chart API with cache bypass.
+    """
+    # Attempt 1: Google Finance (public page scrape — lightweight)
+    try:
+        url = f"https://www.google.com/finance/quote/{ticker}:NASDAQ"
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/125.0.0.0"}
+        resp = _requests.get(url, headers=headers, timeout=8)
+        if resp.status_code == 200:
+            # Google Finance embeds the price in a data attribute
+            import re
+            match = re.search(r'data-last-price="([\d.]+)"', resp.text)
+            if match:
+                return float(match.group(1))
+            # Try NYSE if NASDAQ failed
+            url2 = f"https://www.google.com/finance/quote/{ticker}:NYSE"
+            resp2 = _requests.get(url2, headers=headers, timeout=8)
+            if resp2.status_code == 200:
+                match2 = re.search(r'data-last-price="([\d.]+)"', resp2.text)
+                if match2:
+                    return float(match2.group(1))
+    except Exception as e:
+        _price_logger.warning(f"Google Finance fetch failed for {ticker}: {e}")
+
+    # Attempt 2: Yahoo v8 chart API (fresh, no cache)
+    try:
+        sess = _requests.Session()
+        sess.headers.update({"User-Agent": headers["User-Agent"]})
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}"
+        resp = sess.get(url, params={"range": "1d", "interval": "1m"}, timeout=10)
+        data = resp.json()
+        chart = data.get("chart", {}).get("result", [])
+        if chart:
+            meta = chart[0].get("meta", {})
+            price = meta.get("regularMarketPrice")
+            if price:
+                return float(price)
+    except Exception as e:
+        _price_logger.warning(f"Yahoo fallback failed for {ticker}: {e}")
+
+    return None
+
+
+@app.route("/api/validate-price/<ticker>")
+def validate_price(ticker: str):
+    """
+    Cross-check displayed price against a live secondary source.
+    Returns the validated price + discrepancy info.
+    """
+    try:
+        ticker = ticker.upper().strip()
+        displayed_price = request.args.get("price", type=float)
+
+        live_price = _fetch_live_price_google(ticker)
+
+        if live_price is None:
+            return jsonify({
+                "success": False,
+                "error": "Could not fetch live price for validation"
+            }), 503
+
+        discrepancy = 0.0
+        discrepancy_pct = 0.0
+        is_valid = True
+
+        if displayed_price:
+            discrepancy = round(abs(live_price - displayed_price), 2)
+            discrepancy_pct = round((discrepancy / displayed_price) * 100, 3)
+            # Flag if more than 1% off
+            is_valid = discrepancy_pct < 1.0
+
+            if not is_valid:
+                _price_logger.warning(
+                    f"PRICE DISCREPANCY {ticker}: displayed=${displayed_price}, "
+                    f"live=${live_price}, diff={discrepancy_pct}%"
+                )
+            else:
+                _price_logger.info(f"Price validated {ticker}: ${live_price} (diff={discrepancy_pct}%)")
+
+        return jsonify({
+            "success": True,
+            "ticker": ticker,
+            "live_price": round(live_price, 2),
+            "displayed_price": displayed_price,
+            "discrepancy": discrepancy,
+            "discrepancy_pct": discrepancy_pct,
+            "is_valid": is_valid,
+        })
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"success": False, "error": str(e)}), 400
+
+
+# ------------------------------------------------------------------ #
 #  Run
 # ------------------------------------------------------------------ #
 

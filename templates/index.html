@@ -265,6 +265,16 @@
                             <button class="btn-primary annotation-save" id="annotation-save">
                                 <i data-lucide="save"></i> Save Annotation
                             </button>
+                            <!-- Line Drawing Tools -->
+                            <div class="line-drawing-section">
+                                <label>Or Draw a Line</label>
+                                <div class="annotation-types">
+                                    <button class="line-type-btn" data-line-type="trend"><i data-lucide="trending-up"></i> Trend</button>
+                                    <button class="line-type-btn" data-line-type="support"><i data-lucide="arrow-down-circle"></i> Support</button>
+                                    <button class="line-type-btn" data-line-type="resistance"><i data-lucide="arrow-up-circle"></i> Resistance</button>
+                                </div>
+                                <input type="text" id="line-label-input" placeholder="Line label (optional)" class="line-label-input" />
+                            </div>
                         </div>
                     </div>
                     <!-- Annotation List -->
