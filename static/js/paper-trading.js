@@ -252,7 +252,16 @@ async function validatePrice(ticker, displayedPrice) {
 /*  Init Paper Trading with cooldown + validation                  */
 /* ============================================================= */
 
+let _paperTradingInitialized = false;
+
 function initPaperTrading() {
+    // Only bind event listeners once — subsequent calls just refresh UI
+    if (_paperTradingInitialized) {
+        renderPortfolioUI();
+        return;
+    }
+    _paperTradingInitialized = true;
+
     const tickerInput = document.getElementById("trade-ticker");
     const sharesInput = document.getElementById("trade-shares");
     const livePrice = document.getElementById("trade-live-price");
